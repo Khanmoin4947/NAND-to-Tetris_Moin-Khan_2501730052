@@ -1,0 +1,44 @@
+CHIP CPU {
+    IN  inM[16], instruction[16], reset;
+    OUT outM[16], writeM, addressM[15], pc[15];
+
+    PARTS:
+    // A-instruction (bit15=0) loads the instruction into A; C-instruction loads ALU output
+    Not(in=instruction[15], out=isA);
+    Mux16(a=aluOut, b=instruction, sel=isA, out=aIn);
+
+    // A loads if A-instruction, or C-instruction with d1 (bit 5)
+    And(a=instruction[15], b=instruction[5], out=cDestA);
+    Or(a=isA, b=cDestA, out=loadA);
+    ARegister(in=aIn, load=loadA, out=aOut, out[0..14]=addressM);
+
+    // ALU second input: A or M, chosen by the a-bit (bit 12)
+    Mux16(a=aOut, b=inM, sel=instruction[12], out=aluY);
+
+    // D loads on C-instruction with d2 (bit 4)
+    And(a=instruction[15], b=instruction[4], out=loadD);
+    DRegister(in=aluOut, load=loadD, out=dOut);
+
+    // ALU control bits c1..c6 = bits 11..6
+    ALU(x=dOut, y=aluY,
+        zx=instruction[11], nx=instruction[10],
+        zy=instruction[9],  ny=instruction[8],
+        f=instruction[7],   no=instruction[6],
+        out=aluOut, out=outM, zr=zr, ng=ng);
+
+    // writeM on C-instruction with d3 (bit 3)
+    And(a=instruction[15], b=instruction[3], out=writeM);
+
+    // Jump: j1 (bit 2) = out<0, j2 (bit 1) = out=0, j3 (bit 0) = out>0
+    Not(in=ng, out=notNg);
+    Not(in=zr, out=notZr);
+    And(a=notNg, b=notZr, out=pos);
+    And(a=instruction[2], b=ng,  out=jLT);
+    And(a=instruction[1], b=zr,  out=jEQ);
+    And(a=instruction[0], b=pos, out=jGT);
+    Or(a=jLT, b=jEQ, out=jLE);
+    Or(a=jLE, b=jGT, out=jumpCond);
+    And(a=instruction[15], b=jumpCond, out=jump);
+
+    PC(in=aOut, load=jump, inc=true, reset=reset, out[0..14]=pc);
+}
